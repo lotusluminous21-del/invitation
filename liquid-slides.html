@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="el">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+<title>—</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@800;900&display=swap" rel="stylesheet">
+<style>
+  *{ margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ height:100%; }
+  body{
+    font-family:"Inter", system-ui, -apple-system, sans-serif;
+    background:#000; color:#fff;
+    overflow:hidden; overscroll-behavior:none;
+    user-select:none; -webkit-user-select:none;
+  }
+  #stage{ position:fixed; inset:0; height:100dvh; width:100vw; cursor:pointer; will-change:transform; }
+
+  .layer{ position:absolute; inset:0; }
+  .content{ position:absolute; inset:0; display:grid; place-items:center; z-index:2; will-change:transform,opacity,filter; }
+
+  .big{
+    text-transform:uppercase; text-align:center; text-wrap:balance;
+    line-height:.86; padding:0 5vw;
+    font-size:calc(clamp(46px, 19vmin, 300px) * var(--k, 1));
+  }
+  .u{ display:inline-block; will-change:transform,opacity; }
+
+  /* type variants — all Inter, all caps, cohesive */
+  .v-default{ font-weight:900; letter-spacing:-.035em; }
+  .v-wide   { font-weight:800; letter-spacing:.04em; }
+  .v-skew   { font-weight:900; letter-spacing:-.03em; transform:skewX(-9deg); }
+  .v-mixed  { font-weight:900; letter-spacing:-.03em; }
+  .v-mixed .u:first-child{ font-size:.5em; font-weight:800; letter-spacing:.02em; opacity:.92; }
+
+  /* hollow word — "not a diamond": all facet, no fill */
+  .u.stroke{
+    -webkit-text-fill-color:transparent;
+    -webkit-text-stroke:clamp(1.6px, .5vmin, 3.5px) currentColor;
+    paint-order:stroke fill; letter-spacing:.02em;
+  }
+
+  .goolayer{ position:absolute; inset:0; width:100%; height:100%; display:block; }
+
+  #dots{
+    position:fixed; z-index:20; left:0; right:0;
+    bottom:calc(24px + env(safe-area-inset-bottom));
+    display:flex; gap:8px; justify-content:center;
+  }
+  #dots i{ width:7px; height:7px; border-radius:50%; background:rgba(255,255,255,.30);
+           transition:all .35s cubic-bezier(.2,1.5,.4,1); cursor:pointer; }
+  #dots i.on{ background:#fff; width:22px; border-radius:7px; }
+
+  #hint{
+    position:fixed; z-index:20; left:0; right:0;
+    bottom:calc(48px + env(safe-area-inset-bottom));
+    text-align:center; font-size:11px; font-weight:800;
+    letter-spacing:.42em; padding-left:.42em; color:#fff; mix-blend-mode:difference;
+    animation:blink 1.5s steps(1) infinite; transition:opacity .4s;
+  }
+  @keyframes blink{ 0%,58%{opacity:.85} 59%,100%{opacity:.18} }
+  #hint.gone{ opacity:0; }
+
+  #snd{
+    position:fixed; z-index:21; top:calc(16px + env(safe-area-inset-top)); right:16px;
+    width:34px; height:34px; padding:7px; border:0; background:none; cursor:pointer;
+    color:#fff; mix-blend-mode:difference; opacity:.85;
+  }
+  #snd svg{ width:100%; height:100%; display:block; }
+  #snd .wav{ transition:opacity .2s; }
+  #snd .slash{ opacity:0; transition:opacity .2s; }
+  #snd.muted .wav{ opacity:0; }
+  #snd.muted .slash{ opacity:1; }
+</style>
+</head>
+<body>
+  <!-- shared gooey (metaball) filter -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <filter id="goo">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="15" result="b"/>
+      <feColorMatrix in="b" mode="matrix"
+        values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -10" result="g"/>
+      <feComposite in="SourceGraphic" in2="g" operator="atop"/>
+    </filter>
+  </defs></svg>
+
+  <div id="stage"><div class="layer" id="base"></div></div>
+  <div id="dots"></div>
+  <div id="hint">TAP</div>
+  <button id="snd" aria-label="toggle sound">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/>
+      <g class="wav"><path d="M16 8.5a5 5 0 0 1 0 7"/><path d="M18.5 6a8.5 8.5 0 0 1 0 12"/></g>
+      <line class="slash" x1="3" y1="21" x2="21" y2="3"/>
+    </svg>
+  </button>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+
+  /*
+    Each slide's transition is chosen to MATCH its message:
+    1 HI!            → entrance   (a warm hello, blooming into view)
+    2 όχι διαμάντι   → flaw       (a diamond wipe… slightly crooked, the word itself hollow)
+    3 λιγοστός χρόνος→ clock      (a ticking clock-hand sweep reveals the slide)
+    4 μόνο έξω       → doors      (double doors swing open onto the night out)
+    5 σε κοίταξα     → iris       (an eye blinks open; text comes into focus)
+    6 designer       → mosaic     (a layout grid assembles, swatches flash)
+    7 να γνωριστούμε → goo-merge  (two liquid blobs meet in the middle, become one)
+  */
+  const slides = [
+    { t:"HI!\nΕΙΜΑΙ Ο ΦΩΤΗΣ\nΑΠΟ ΤΟ ΜΠΕΡΛΙΝ",       k:0.58, bg:"#C85A3C", fg:"#FBE9D2", trans:"entrance", motion:"pop",    variant:"v-default", split:"line" },
+    { t:"ΚΟΙΤΑ,\nΔΕΝ ΕΙΜΑΙ ΚΑΝΕΝΑ\nΔΙΑΜΑΝΤΙ",       k:0.56, bg:"#10665A", fg:"#F4DE84", trans:"flaw",     motion:"pop",    variant:"v-default", split:"line", strokeLine:2, tilt:-1.6 },
+    { t:"ΕΠΙΣΗΣ, Ο ΧΡΟΝΟΣ\nΜΟΥ ΕΙΝΑΙ\nΛΙΓΟΣΤΟΣ",    k:0.56, bg:"#B07C1C", fg:"#241505", trans:"clock",    motion:"reveal", variant:"v-skew",    split:"line" },
+    { t:"ΓΙ' ΑΥΤΟ ΣΥΝΗΘΩΣ\nΘΑ ΜΕ ΒΛΕΠΕΙΣ\nΜΟΝΟ ΕΞΩ", k:0.54, bg:"#1E2B4E", fg:"#F3C551", trans:"doors",    motion:"rise",   variant:"v-default", split:"line" },
+    { t:"ΟΜΩΣ,\nΟΠΩΣ ΣΕ ΚΟΙΤΑΞΑ,\nΜΟΥ ΑΡΕΣΕΣ",       k:0.56, bg:"#8E3346", fg:"#F6D8C9", trans:"iris",     motion:"blurin", variant:"v-wide",    split:"line" },
+    { t:"ΕΙΣΑΙ ΚΑΙ\nDESIGNER!",                     k:0.80, bg:"#1E6E74", fg:"#F5E1A2", trans:"mosaic",   motion:"stagger",variant:"v-mixed",   split:"line" },
+    { t:"ΤΙ ΛΕΣ,\nΑΞΙΖΕΙ ΝΑ\nΓΝΩΡΙΣΤΟΥΜΕ;",         k:0.62, bg:"#D06A2A", fg:"#26120A", trans:"goo-merge",motion:"punch",  variant:"v-default", split:"line", pulse:true }
+  ];
+
+  const E_SWEEP  = "cubic-bezier(.9,.03,.12,1)";
+  const E_SPRING = "cubic-bezier(.2,1.6,.35,1)";
+  const E_POP    = "cubic-bezier(.28,1.9,.4,1)";
+
+  const stage = document.getElementById("stage");
+  const base  = document.getElementById("base");
+  const dotsW = document.getElementById("dots");
+  const hint  = document.getElementById("hint");
+  const sndBtn= document.getElementById("snd");
+  let idx = 0, busy = false;
+  const rnd = (a,b)=> a + Math.random()*(b-a);
+  const shuffle = a=>{ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+
+  /* registered custom property → animatable conic mask for the clock sweep */
+  let CLOCK_OK=false;
+  try{ CSS.registerProperty({name:"--ang", syntax:"<angle>", inherits:false, initialValue:"0deg"}); CLOCK_OK=true; }
+  catch(e){ CLOCK_OK=false; }
+
+  /* ---------------- audio (synthesized, subtle) ---------------- */
+  let actx=null, master=null, muted=false, _nb=null;
+  function A(){
+    if(!actx){ actx=new (window.AudioContext||window.webkitAudioContext)();
+      master=actx.createGain(); master.gain.value=0.16; master.connect(actx.destination); }
+    if(actx.state==="suspended") actx.resume();
+    return actx;
+  }
+  function noiseBuf(){ if(_nb) return _nb; const n=actx.sampleRate; const b=actx.createBuffer(1,n,actx.sampleRate);
+    const d=b.getChannelData(0); for(let i=0;i<n;i++) d[i]=Math.random()*2-1; _nb=b; return _nb; }
+  function tone(t,f,dur,type,peak,glide){ const o=actx.createOscillator(); o.type=type||"sine";
+    o.frequency.setValueAtTime(f,t); if(glide) o.frequency.exponentialRampToValueAtTime(glide,t+dur);
+    const g=actx.createGain(); g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(peak,t+Math.min(0.015,dur*0.3));
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(g).connect(master); o.start(t); o.stop(t+dur+0.03); }
+  function nburst(t,dur,f,q,peak,sweep,type){ const s=actx.createBufferSource(); s.buffer=noiseBuf();
+    const bf=actx.createBiquadFilter(); bf.type=type||"bandpass"; bf.frequency.setValueAtTime(f,t);
+    if(sweep) bf.frequency.exponentialRampToValueAtTime(sweep,t+dur); bf.Q.value=q||1;
+    const g=actx.createGain(); g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(peak,t+0.01); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    s.connect(bf).connect(g).connect(master); s.start(t); s.stop(t+dur+0.03); }
+
+  const S = {
+    drip:  t=>{ tone(t,560,0.14,"sine",0.26,300); tone(t+0.05,900,0.07,"triangle",0.12);
+                tone(t+0.11,1250,0.06,"triangle",0.09); nburst(t,0.12,900,1.2,0.13,300,"lowpass"); },
+    ticks: (t,M,sp)=>{ for(let i=0;i<M;i++) tone(t+i*(sp||0.034),1500,0.02,"square",0.11); },
+    thud:  (t,p)=>{ tone(t,150,0.2,"sine",p||0.5,60); },
+    tick:  t=>{ tone(t,1800,0.035,"triangle",0.15); },
+    hi:    t=>{ tone(t,523,0.3,"sine",0.22,540); tone(t+0.12,784,0.34,"sine",0.2); },
+    ding:  t=>{ tone(t,659,0.22,"triangle",0.24); tone(t+0.11,988,0.34,"sine",0.2); },
+    /* a gem "shing" that immediately falls flat — not a diamond after all */
+    flat:  t=>{ tone(t,1200,0.1,"triangle",0.2,1550); tone(t+0.13,620,0.3,"sine",0.22,140);
+                nburst(t+0.13,0.16,300,1,0.12,110,"lowpass"); },
+    /* soft lub-dub heartbeat — the moment of the look */
+    heart: t=>{ tone(t,120,0.16,"sine",0.4,70); tone(t+0.24,100,0.2,"sine",0.45,60); },
+    /* double doors: two air sweeps and a low settle */
+    doors: t=>{ nburst(t,0.42,320,0.8,0.35,900); nburst(t+0.06,0.46,260,0.8,0.28,720);
+                tone(t+0.52,120,0.18,"sine",0.28,70); }
+  };
+  function transSound(T,M){ if(muted) return; A(); const t=actx.currentTime;
+    if(T==="goo-merge") S.drip(t);
+    else if(T==="flaw") S.flat(t);
+    else if(T==="clock") S.ticks(t,12,0.063);
+    else if(T==="doors") S.doors(t);
+    else if(T==="iris") S.heart(t);
+    else if(T==="mosaic") S.ticks(t, M||10, 0.045);
+    else if(T==="entrance") S.hi(t);
+  }
+  sndBtn.addEventListener("click",(e)=>{ e.stopPropagation(); muted=!muted;
+    sndBtn.classList.toggle("muted",muted); if(master) master.gain.value=muted?0:0.16; if(!muted) A(); });
+
+  /* ---------------- markup ---------------- */
+  function unitsHTML(s){
+    const lines=s.t.split("\n");
+    if(s.split==="letter"){
+      return lines.map(line=> `<span class="ln">`+[...line].map(ch=>
+        ch===" " ? `<span class="u">&nbsp;</span>` : `<span class="u">${ch}</span>`).join("")+`</span>`).join("<br>");
+    }
+    if(s.split==="line") return lines.map((l,i)=>
+      `<span class="u${i===s.strokeLine?" stroke":""}">${l}</span>`).join("<br>");
+    return lines.join("<br>");
+  }
+  const bigHTML = (s)=> `<div class="big ${s.variant||"v-default"}" style="--k:${s.k}${s.tilt?`;rotate:${s.tilt}deg`:""}">${unitsHTML(s)}</div>`;
+  const contentHTML = (s)=> `<div class="content" style="color:${s.fg}">${bigHTML(s)}</div>`;
+
+  function paintBase(i){
+    const s=slides[i];
+    base.style.background=s.bg; base.innerHTML=contentHTML(s);
+    [...dotsW.children].forEach((d,k)=> d.classList.toggle("on", k===i));
+    if(s.pulse){ base.querySelector(".big").animate(
+      [{transform:"scale(1)"},{transform:"scale(1.05)"}],
+      {duration:1300, iterations:Infinity, direction:"alternate", easing:"ease-in-out"}); }
+  }
+  slides.forEach((_,i)=>{ const d=document.createElement("i");
+    d.onclick=(e)=>{ e.stopPropagation(); if(!busy && i!==idx) go(i, innerWidth/2, innerHeight/2); };
+    dotsW.appendChild(d); });
+
+  /* ---------------- text motion ---------------- */
+  function textMotion(root, kind, delay){
+    const box=root.querySelector(".content")||root;
+    const units=root.querySelectorAll(".u");
+    if(!muted && actx){ const t=actx.currentTime + delay/1000;
+      if(kind==="stagger" && units.length) units.forEach((u,i)=> S.tick(t+i*0.07));
+      else S.tick(t); }
+    if(kind==="reveal") return;
+    if(kind==="stagger" && units.length){
+      units.forEach((u,i)=> u.animate(
+        [{opacity:0,transform:"translateY(46%) scale(.9)"},{opacity:1,transform:"translateY(0) scale(1)"}],
+        {duration:420, delay:delay+i*70, easing:E_POP, fill:"both"}));
+      return;
+    }
+    const kf={
+      pop:  [{opacity:0,transform:"scale(.72)"},{opacity:1,transform:"scale(1.12)",offset:.6},{opacity:1,transform:"scale(1)"}],
+      punch:[{opacity:0,transform:"scale(1.5)"},{opacity:1,transform:"scale(.94)",offset:.7},{opacity:1,transform:"scale(1)"}],
+      rise: [{opacity:0,transform:"translateY(55%)"},{opacity:1,transform:"translateY(-6%)",offset:.7},{opacity:1,transform:"translateY(0)"}],
+      blurin:[{opacity:0,filter:"blur(22px)",transform:"scale(1.08)"},{opacity:1,filter:"blur(0)",transform:"scale(1)"}]
+    }[kind];
+    if(kf) box.animate(kf,{duration:430, delay, easing:E_POP, fill:"both"});
+  }
+
+  /* ---------------- helpers ---------------- */
+  function circle(cx,cy,r,fill){ const c=document.createElementNS(NS,"circle");
+    c.setAttribute("cx",cx); c.setAttribute("cy",cy); c.setAttribute("r",r); c.setAttribute("fill",fill);
+    c.style.transformBox="fill-box"; c.style.transformOrigin="center"; c.style.transform="scale(0)"; return c; }
+
+  function shake(){
+    const amp = 6 + Math.random()*3;
+    if(!muted && actx) S.thud(actx.currentTime+0.18, 0.28);
+    stage.animate(
+      [{transform:"translate(0,0)"},
+       {transform:`translate(${(Math.random()<.5?-1:1)*amp}px, ${-amp}px)`, offset:.3},
+       {transform:`translate(${amp*0.5}px, ${amp*0.4}px)`, offset:.6},
+       {transform:"translate(0,0)"}],
+      {duration:300, delay:180, easing:"ease-out"});
+  }
+
+  /* ---------------- main navigate ---------------- */
+  function go(to, ox, oy){
+    if(busy || to===idx || to<0 || to>=slides.length) return;
+    busy=true; hint.classList.add("gone");
+    const s=slides[to], W=innerWidth, H=innerHeight;
+    const T = s.trans;
+    const prevBg = slides[idx].bg;
+
+    // let the current line SIT, then a quick snappy outro before the next sweeps in
+    const curBox = base.querySelector(".content");
+    const LEAD = curBox ? 280 : 0;
+    if(curBox){
+      curBox.animate(
+        [{opacity:1, transform:"scale(1)"},
+         {opacity:1, transform:"scale(1.02)", offset:.4},
+         {opacity:0, transform:"scale(.9) translateY(-2%)"}],
+        {duration:260, delay:110, easing:"cubic-bezier(.5,0,.9,.25)", fill:"forwards"});
+      if(!muted){ A(); tone(actx.currentTime+0.02, 340, 0.16, "sine", 0.09, 180); }
+    }
+
+    const run = ()=>{
+      const wrap=document.createElement("div"); wrap.className="layer";
+      wrap.style.zIndex=5; wrap.style.pointerEvents="none";
+      let mainAnim, textDelay=190, gentle=false;
+
+      if(T==="goo-merge"){
+        /* two blobs — one from each side — meet and become one */
+        const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox",`0 0 ${W} ${H}`);
+        svg.setAttribute("preserveAspectRatio","none"); svg.classList.add("goolayer");
+        const g=document.createElementNS(NS,"g"); g.setAttribute("filter","url(#goo)"); svg.appendChild(g);
+        const R=Math.hypot(W*0.62,H*0.55)*1.08;
+        const c1=circle(W*0.30,H*0.5,R,s.bg), c2=circle(W*0.70,H*0.5,R,s.bg);
+        g.appendChild(c1); g.appendChild(c2);
+        for(let i=0;i<6;i++){ const c=circle(W*rnd(0.36,0.64), H*rnd(0.28,0.72), R*rnd(0.04,0.09), s.bg);
+          g.appendChild(c);
+          c.animate([{transform:"scale(0)"},{transform:"scale(1.4)",offset:.7},{transform:"scale(1)"}],
+            {duration:320, delay:110+i*30, easing:E_SPRING, fill:"both"}); }
+        wrap.appendChild(svg); wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        stage.appendChild(wrap);
+        c1.animate([{transform:"scale(0)"},{transform:"scale(1.05)",offset:.8},{transform:"scale(1)"}],
+          {duration:520, easing:E_SWEEP, fill:"both"});
+        mainAnim=c2.animate([{transform:"scale(0)"},{transform:"scale(1.05)",offset:.8},{transform:"scale(1)"}],
+          {duration:520, delay:90, easing:E_SWEEP, fill:"both"});
+        textDelay=300;
+
+      } else if(T==="flaw"){
+        /* a diamond wipe that lands slightly crooked — charming, not flawless */
+        wrap.style.background=s.bg; wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        stage.appendChild(wrap);
+        const cf=[{clipPath:"polygon(50% 50%,50% 50%,50% 50%,50% 50%)"},
+                  {clipPath:"polygon(46% -58%, 157% 44%, 55% 160%, -62% 57%)"}];
+        wrap.style.clipPath=cf[0].clipPath;
+        mainAnim=wrap.animate(cf,{duration:480, easing:E_SWEEP, fill:"both"});
+        const big=wrap.querySelector(".big");
+        big.animate([{rotate:"6deg"},{rotate:"-3deg",offset:.65},{rotate:"-1.6deg"}],
+          {duration:520, delay:260, easing:E_POP, fill:"both"});
+        textDelay=180;
+
+      } else if(T==="clock"){
+        /* a clock hand sweeps the new slide in, twelve ticks at a time */
+        wrap.style.background=s.bg; wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        const DUR=760;
+        if(CLOCK_OK){
+          wrap.style.webkitMaskImage = wrap.style.maskImage =
+            "conic-gradient(#000 var(--ang), transparent 0)";
+          const hand=document.createElement("div");
+          hand.style.cssText=`position:absolute;left:calc(50% - 2px);top:50%;width:4px;height:34vmin;`+
+            `background:${s.fg};transform-origin:50% 0;border-radius:4px;opacity:.9;z-index:3`;
+          wrap.appendChild(hand);
+          stage.appendChild(wrap);
+          mainAnim=wrap.animate([{"--ang":"0deg"},{"--ang":"360deg"}],
+            {duration:DUR, easing:"steps(12, end)", fill:"both"});
+          hand.animate([{transform:"rotate(180deg)"},{transform:"rotate(540deg)"}],
+            {duration:DUR, easing:"steps(12, end)", fill:"both"});
+          hand.animate([{opacity:.9},{opacity:0}],{duration:180, delay:DUR-60, fill:"both"});
+        } else {
+          /* fallback: stepped iris still reads as ticking */
+          const R=Math.hypot(W/2,H/2)*1.15;
+          stage.appendChild(wrap);
+          wrap.style.clipPath=`circle(0px at 50% 50%)`;
+          mainAnim=wrap.animate(
+            [{clipPath:`circle(0px at 50% 50%)`},{clipPath:`circle(${R}px at 50% 50%)`}],
+            {duration:DUR, easing:"steps(12, end)", fill:"both"});
+        }
+        textDelay=0;
+
+      } else if(T==="doors"){
+        /* double doors swing open onto the night out */
+        wrap.style.background=s.bg; wrap.style.perspective="1400px";
+        wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        const mkDoor=(side)=>{ const d=document.createElement("div");
+          d.style.cssText=`position:absolute;top:0;bottom:0;width:50.5%;${side}:0;background:${prevBg};`+
+            `transform-origin:${side} center;z-index:3;box-shadow:0 0 60px rgba(0,0,0,.45)`;
+          wrap.appendChild(d); return d; };
+        const dL=mkDoor("left"), dR=mkDoor("right");
+        stage.appendChild(wrap);
+        dL.animate([{transform:"rotateY(0deg)"},{transform:"rotateY(-96deg)"}],
+          {duration:680, easing:E_SWEEP, fill:"both"});
+        mainAnim=dR.animate([{transform:"rotateY(0deg)"},{transform:"rotateY(96deg)"}],
+          {duration:680, easing:E_SWEEP, fill:"both"});
+        textDelay=300;
+
+      } else if(T==="iris"){
+        /* an eye blinks open right where she taps — "the way I looked at you" */
+        wrap.style.background=s.bg; wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        stage.appendChild(wrap);
+        const R=Math.hypot(Math.max(ox,W-ox),Math.max(oy,H-oy))*1.15;
+        wrap.style.clipPath=`circle(0px at ${ox}px ${oy}px)`;
+        mainAnim=wrap.animate(
+          [{clipPath:`circle(0px at ${ox}px ${oy}px)`, easing:"cubic-bezier(.3,1,.4,1)"},
+           {clipPath:`circle(${R*0.33}px at ${ox}px ${oy}px)`, offset:.42, easing:"cubic-bezier(.6,0,.6,1)"},
+           {clipPath:`circle(${R*0.16}px at ${ox}px ${oy}px)`, offset:.6, easing:E_SWEEP},
+           {clipPath:`circle(${R}px at ${ox}px ${oy}px)`}],
+          {duration:820, fill:"both"});
+        textDelay=380;
+
+      } else if(T==="mosaic"){
+        /* a designer's layout grid assembles; a few swatch tiles flash accent color */
+        const layer=document.createElement("div"); layer.style.cssText="position:absolute;inset:0";
+        const cols=Math.min(8,Math.max(4,Math.round(W/170)));
+        const rows=Math.min(7,Math.max(3,Math.round(H/170)));
+        const total=cols*rows;
+        const order=shuffle([...Array(total).keys()]);
+        const origins=["0 0","100% 0","0 100%","100% 100%"];
+        const accent="#D3573B";
+        let maxDelay=0, lastTile=null;
+        for(let r=0;r<rows;r++) for(let c=0;c<cols;c++){
+          const i=r*cols+c; const d=document.createElement("div");
+          d.style.cssText=`position:absolute;left:${c*100/cols}%;top:${r*100/rows}%;`+
+            `width:${100/cols+0.3}%;height:${100/rows+0.3}%;background:${s.bg};`+
+            `transform:scale(0);transform-origin:${origins[i%4]}`;
+          layer.appendChild(d);
+          const delay=order[i]*26;
+          const a=d.animate(
+            [{transform:"scale(0)"},{transform:"scale(1.04)",offset:.75},{transform:"scale(1)"}],
+            {duration:300, delay, easing:E_POP, fill:"both"});
+          if(delay>=maxDelay){ maxDelay=delay; lastTile=a; }
+          if(Math.random()<0.13){
+            const col = Math.random()<0.5 ? s.fg : accent;
+            d.animate([{background:col},{background:col,offset:.5},{background:s.bg}],
+              {duration:750, delay:delay+60, fill:"both"});
+          }
+        }
+        wrap.appendChild(layer); wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        stage.appendChild(wrap);
+        mainAnim=lastTile; textDelay=maxDelay+140; s._M=12;
+
+      } else { /* entrance */
+        wrap.style.background=s.bg; wrap.style.opacity="0";
+        wrap.insertAdjacentHTML("beforeend", contentHTML(s));
+        stage.appendChild(wrap); gentle=true;
+        mainAnim=wrap.animate(
+          [{opacity:0,transform:"scale(.6)",filter:"blur(26px)"},
+           {opacity:1,transform:"scale(1.03)",filter:"blur(0)",offset:.75},
+           {opacity:1,transform:"scale(1)"}],
+          {duration:720, easing:E_SPRING, fill:"both"});
+      }
+
+      transSound(T, s._M||8);
+      const soft = T==="iris"||T==="clock"||T==="doors"; // no camera shake on the tender/precise ones
+      if(!gentle){ if(!soft) shake(); if(s.motion!=="reveal") textMotion(wrap, s.motion, textDelay); }
+
+      mainAnim.onfinish=()=>{
+        idx=to; paintBase(to); wrap.remove(); busy=false;
+        if(s.pulse && !muted && actx) S.ding(actx.currentTime);
+      };
+    };
+
+    LEAD ? setTimeout(run, LEAD) : run();
+  }
+
+  function next(x,y){ if(idx<slides.length-1) go(idx+1,x,y); }
+  function prev(x,y){ if(idx>0) go(idx-1,x,y); }
+
+  stage.addEventListener("click",(e)=>{ if(busy) return;
+    if(e.clientX < innerWidth*0.20) prev(e.clientX,e.clientY); else next(e.clientX,e.clientY); });
+  addEventListener("keydown",(e)=>{ if(busy) return;
+    if(e.key==="ArrowRight"||e.key===" "){ e.preventDefault(); next(innerWidth/2,innerHeight/2); }
+    if(e.key==="ArrowLeft"){ prev(innerWidth/2,innerHeight/2); } });
+  let sx=null,sy=null;
+  addEventListener("touchstart",(e)=>{ sx=e.touches[0].clientX; sy=e.touches[0].clientY; },{passive:true});
+  addEventListener("touchend",(e)=>{ if(sx===null||busy){ sx=null; return; }
+    const dx=e.changedTouches[0].clientX-sx; if(Math.abs(dx)>40){ dx<0?next(sx,sy):prev(sx,sy); } sx=null; },{passive:true});
+
+  /* ---------------- initial entrance ---------------- */
+  paintBase(0);
+  base.animate(
+    [{opacity:0,transform:"scale(.6)",filter:"blur(26px)"},
+     {opacity:1,transform:"scale(1.03)",filter:"blur(0)",offset:.75},
+     {opacity:1,transform:"scale(1)"}],
+    {duration:760, easing:E_SPRING, fill:"both"});
+</script>
+</body>
+</html>
